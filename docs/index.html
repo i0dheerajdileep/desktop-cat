@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Desktop Cat</title>
+<meta name="description" content="A free pixel cat that lives on your Windows desktop. It walks on your windows, peeks from the edges and knocks cups over.">
+<meta property="og:title" content="Desktop Cat"><meta property="og:description" content="A free pixel cat that lives on your Windows desktop.">
+<meta property="og:image" content="https://i0dheerajdileep.github.io/desktop-cat/preview.png">
+<link rel="icon" href="favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;700&family=Pixelify+Sans:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--ink:#3b2230;--fur:#f09a45;--cream:#fff0d8;--wall:#8ccfc6}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--cream);color:var(--ink);font:17px/1.55 "Nunito Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Pixelify Sans",ui-monospace,monospace;font-weight:600;line-height:1.08;margin:0}
+h1{font-size:clamp(38px,6vw,52px)}h2{font-size:34px}h3{font-size:23px}
+p{margin:.5em 0;max-width:62ch}a{color:inherit}
+:focus-visible{outline:3px solid #2f6fd0;outline-offset:3px}
+.band{padding:clamp(40px,6vw,72px) max(5vw,16px)}.in{max-width:1080px;margin:auto}
+.hero{position:relative;min-height:min(92vh,760px);background:linear-gradient(var(--wall),#cfe9d2);overflow:hidden;display:grid;align-items:center;padding:190px max(5vw,16px) 150px}
+.hero svg{position:absolute;inset:auto 0 0;width:100%;height:46%}
+.win{position:relative;width:min(600px,100%);margin:auto;background:#fff;border:4px solid var(--ink);box-shadow:10px 10px 0 #3b223040}
+.bar{height:36px;background:var(--ink);display:flex;gap:8px;align-items:center;justify-content:flex-end;padding-right:12px}
+.bar i{width:13px;height:13px;background:var(--fur)}
+.body{padding:24px clamp(18px,4vw,34px) 28px}
+.btn{display:inline-block;background:var(--fur);border:4px solid var(--ink);padding:12px 22px;font-weight:700;text-decoration:none;font-size:18px;margin:10px 14px 6px 0}
+.btn:hover{background:#ffbd6b}.small{font-size:15px}
+canvas{image-rendering:pixelated;display:block}
+#cat{position:absolute;left:0;top:0;border:0;background:none;padding:0;cursor:pointer;z-index:2}
+#hint{position:absolute;right:18px;bottom:14px;margin:0;font-weight:700;font-size:15px;color:#fff}
+.tricks{background:#bfe3d3}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:34px 28px;margin-top:26px}
+.grid canvas{width:216px;height:162px;max-width:100%}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:40px}
+ol,ul{padding-left:1.2em;margin:.8em 0}li{margin:.45em 0}
+footer{background:var(--ink);color:var(--cream)}
+</style></head><body>
+<main>
+<section class="hero" id="room">
+<svg viewBox="0 0 1200 300" preserveAspectRatio="none" aria-hidden="true"><path fill="#9fd3a4" d="M0 130Q220 20 470 120T900 90T1200 130V300H0z"/><path fill="#6fb583" d="M0 200Q300 90 620 190T1200 170V300H0z"/><path fill="#4a8f6b" d="M0 250Q400 190 760 245T1200 235V300H0z"/></svg>
+<div class="win" id="win"><div class="bar" aria-hidden="true"><i></i><i></i><i></i></div><div class="body">
+<h1>Desktop Cat</h1>
+<p>A small orange cat that lives on your Windows screen. It walks along your windows, peeks in from the edges and knocks cups over while looking right at you.</p>
+<a class="btn" href="https://github.com/i0dheerajdileep/desktop-cat/releases/latest/download/DesktopCat.exe">Download for Windows</a>
+<p class="small">Free, about 10 MB, nothing to install. <a href="https://github.com/i0dheerajdileep/desktop-cat">See the code</a></p>
+</div></div>
+<button id="cat" aria-label="Touch the cat"><canvas width="72" height="54"></canvas></button>
+<p id="hint">Click the cat. It won't like it.</p>
+</section>
+<section class="band tricks"><div class="in"><h2>What it gets up to</h2><div class="grid" id="tricks"></div></div></section>
+<section class="band"><div class="in two">
+<div><h2>Getting your cat</h2><ol>
+<li>Download <b>DesktopCat.exe</b> and double-click it.</li>
+<li>Windows may say it "protected your PC", because the app isn't signed by a registered publisher. If you're happy to run it, choose <b>More info</b>, then <b>Run anyway</b>.</li>
+<li>Right-click the cat to feed it, pick a trick, turn on quiet mode or quit.</li></ol>
+<p>Prefer to run the code yourself? With Python 3 on Windows, download <a href="https://github.com/i0dheerajdileep/desktop-cat/blob/main/pet.py">pet.py</a> and run <code>python pet.py</code>. It needs no other libraries.</p></div>
+<div><h2>What it can see</h2><ul>
+<li>It reads where your windows are and where your mouse is, so it knows where to walk.</li>
+<li>It doesn't take screenshots, record typing, open your files or use the internet.</li>
+<li>It can only move your cursor if you switch that on in its menu.</li>
+<li>It's designed to hide during full-screen games and videos.</li></ul></div>
+</div></section>
+</main>
+<footer class="band"><div class="in"><p>Desktop Cat works on Windows. <a href="https://github.com/i0dheerajdileep/desktop-cat/issues">Report a problem</a></p></div></footer>
+<script>{
+const W=72,H=54,A={walk:[0,8],run:[1,6],sit:[2,8],pet:[3,8],scared:[4,2],sleep:[5,4],peek:[6,8],push:[7,8],box:[8,2],held:[9,8],gift:[10,8]};
+const T=[["scared","Runs when touched","Click it and it yowls, puffs up and bolts."],["held","Can be picked up","Drag it around, or throw it. It has opinions about this."],["pet","Purrs","Stroke it with your mouse, without clicking."],["peek","Peeks","It hides off-screen, then pokes its head in. Get close and it ducks."],["push","Knocks cups over","Slowly, while keeping eye contact."],["gift","Brings gifts","A fish or a mouse, just for you. Say thanks by stroking it."],["box","Sits in boxes","If it fits, it sits."],["sleep","Naps","It gets tired, and tells you to go to bed late at night."]];
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches,room=document.getElementById('room'),win=document.getElementById('win'),btn=document.getElementById('cat'),cv=btn.firstElementChild;
+document.getElementById('tricks').innerHTML=T.map(([k,h,p])=>`<div><canvas width="72" height="54" data-k="${k}" aria-hidden="true"></canvas><h3>${h}</h3><p>${p}</p></div>`).join('');
+const cards=[...document.querySelectorAll('[data-k]')],img=new Image();
+const put=(c,k,f,flip)=>{const g=c.getContext('2d'),[r,n]=A[k];g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,W,H);if(flip)g.setTransform(-1,0,0,1,W,0);g.drawImage(img,(f%n)*W,r*H,W,H,0,0,W,H)};
+let x=.3,d=1,st='walk',t=0,n=0,S=3;
+const place=()=>{S=innerWidth<600?2:3;cv.style.width=W*S+'px';const l=win.offsetLeft,w=win.offsetWidth,m=20*S;btn.style.transform=`translate(${Math.round(l+m+(w-2*m)*x-W*S/2)}px,${win.offsetTop-53*S+2}px)`};
+const step=()=>{n++;t--;const w=win.offsetWidth-40*S;
+ if(st==='walk')x+=d*2.2/w*S/2;if(st==='run')x+=d*17/w*S/2;
+ if(x>1||x<0){x=Math.min(1,Math.max(0,x));d=-d}
+ if(t<0){st=st==='scared'?'run':st==='walk'?'sit':st==='run'?'sit':'walk';t={run:50,sit:70,walk:120}[st]}
+ put(cv,st,n>>(st==='run'?0:st==='sit'?2:1),d<0);place();
+ if(n%3===0)cards.forEach(c=>put(c,c.dataset.k,n/3>>(c.dataset.k==='sleep'?2:0)))};
+btn.onclick=()=>{st='scared';t=12;if(still){put(cv,st,0);setTimeout(()=>put(cv,'sit',0),900)}};
+img.onload=()=>{if(still){st='sit';put(cv,'sit',0);place();cards.forEach(c=>put(c,c.dataset.k,c.dataset.k==='peek'?5:c.dataset.k==='push'?3:0))}else{t=120;step();setInterval(step,60)}};
+img.src='cat.png';addEventListener('resize',place);
+}</script></body></html>
