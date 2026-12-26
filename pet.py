@@ -2,8 +2,10 @@
 
 Click: it gets spooked and runs    Drag: pick it up / throw it
 Stroke with the mouse: it purrs    Right-click: menu (feed, play, tricks, quit)
+It also reminds you to drink water and take breaks, and waits until you pause.
 """
 import ctypes
+import json
 import math
 import os
 import random
@@ -376,7 +378,7 @@ def pose_box(f, eyes="open", look=0):
 
 INK = {"o": OUT, "w": WHITE, "b": "#5b8def", "B": "#3f69bd", "r": "#ff3030", "R": "#ff9a9a",
        "y": "#ffd34d", "p": "#c86bff", "P": "#8f3fd0", "g": "#9aa3b5", "G": "#6f778a",
-       "k": PINK, "h": "#8a6a4a", "H": "#6a4d34", "c": "#b98a6a"}
+       "l": "#dff3ff", "a": "#69b8f0", "A": "#3f8fd0", "k": PINK, "h": "#8a6a4a", "H": "#6a4d34", "c": "#b98a6a"}
 ART = {
     "cup": ("oooooooo..", "owbbbbBooo", "owbbbbBo.o", "owbbbbBo.o", "owbbbbBooo",
             "owbbbbBo..", "obbbbBBo..", ".oooooo..."),
@@ -389,6 +391,9 @@ ART = {
     "mouse": (".oo.......", "okko.ooo..", "oogggggGo.", "ogoggggGGo", "kggggggGGokk",
               ".oooooooo..k"),
     "hairball": ("..h.hh.h", ".hHhhHh.", "hhHhHhhH", ".hHhHHhh", "hHhhHhh."),
+    "glass": ("ooooooooooo", "ollllllllwo", "ollllllllwo", "olaaaaaaalo", "oawaaaaaaAo",
+              "oawaaaaaaAo", ".oawaaaaAo.", ".oawaaaaAo.", ".oaaaaaaAo.", ".oaaaaaaAo.",
+              "..oaaaaAo..", "..oAAAAAo..", "..ooooooo.."),
     "paw": ("c.c.c", "c.c.c", ".....", ".ccc.", "ccccc", ".c.c."),
 }
 
@@ -529,9 +534,149 @@ def ex_style(win, bits):
 NOACTIVATE, CLICK_THROUGH = 0x08000000, 0x08000020
 AWAY = -9000                                              # parking spot off-screen
 
+# ------------------------------------------------------------------ reminders
+SAVE = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "DesktopCat", "settings.json")
+MIN = 60
+
+
+class LASTINPUT(ctypes.Structure):
+    _fields_ = [("size", wintypes.UINT), ("tick", DWORD)]
+
+
+def idle_seconds():
+    """Time since the last key or mouse use. Says nothing about what was pressed."""
+    i = LASTINPUT(size=ctypes.sizeof(LASTINPUT))
+    u32.GetLastInputInfo(ctypes.byref(i))
+    return ((ctypes.windll.kernel32.GetTickCount() - i.tick) & 0xFFFFFFFF) / 1000
+
+
+class Care:
+    """Decides when to remind. Knows nothing about drawing, so it is easy to test."""
+    GAP = 20 * MIN                # never two reminders closer than this
+    AWAY, BREAK = 3 * MIN, 5 * MIN
+    PAUSE, PATIENCE = 10, 10 * MIN   # wait for a lull this long, for at most this long
+    RETRY, CHECK, NIGHT = 30 * MIN, 120 * MIN, 60 * MIN
+
+    def __init__(self, now):
+        self.opts = {"water": True, "break": True, "check": True,
+                     "water_min": 60, "break_min": 50}
+        self.day, self.screen, self.glasses = self.today(now), 0.0, 0
+        self.load()
+        self.last = self.last_reminder = self.last_check = now
+        self.last_night = -1e12
+        self.sitting = self.water_t = 0.0
+        self.break_at = self.opts["break_min"] * MIN
+        self.retry = self.waiting = None
+        self.missed, self.away = 0, False
+        self.extra = None                                 # small talk to add to a visit
+
+    @staticmethod
+    def today(now):
+        return time.strftime("%Y-%m-%d", time.localtime(now))
+
+    def load(self):
+        try:
+            with open(SAVE, encoding="utf8") as f:
+                d = json.load(f)
+            for k, v in self.opts.items():
+                new = d["opts"].get(k)
+                if type(new) is type(v) and (type(v) is bool or 5 <= new <= 600):
+                    self.opts[k] = new
+            if d["day"] == self.day:
+                self.screen, self.glasses = float(d["screen"]), int(d["glasses"])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass                                          # first run or damaged file
+
+    def save(self):
+        try:
+            os.makedirs(os.path.dirname(SAVE), exist_ok=True)
+            with open(SAVE + ".tmp", "w", encoding="utf8") as f:
+                json.dump({"opts": self.opts, "day": self.day, "screen": round(self.screen),
+                           "glasses": self.glasses}, f)
+            os.replace(SAVE + ".tmp", SAVE)
+        except OSError:
+            pass
+
+    def set(self, key, value):
+        self.opts[key] = value
+        if key == "break_min":
+            self.break_at = value * MIN
+        self.save()
+
+    def drank(self):
+        self.glasses += 1
+        self.water_t, self.retry, self.missed = 0.0, None, 0
+        self.save()
+
+    def ignored(self, now):
+        self.missed += 1
+        self.retry = now + self.RETRY if self.missed == 1 else None
+        if self.missed > 1:
+            self.missed = 0
+
+    def due(self, now):
+        o, hour = self.opts, time.localtime(now).tm_hour
+        out = set()
+        if o["water"] and (self.water_t >= o["water_min"] * MIN
+                           or self.retry is not None and now >= self.retry):
+            out.add("water")
+        if o["break"] and self.sitting >= self.break_at:
+            out.add("break")
+        if o["check"]:
+            if (hour >= 23 or hour < 5) and now - self.last_night >= self.NIGHT:
+                out.add("night")
+            if now - self.last_check >= self.CHECK:
+                out.add("check")
+        return out
+
+    def beat(self, now, idle, blocked):
+        """Call about once a second. Returns a reminder to give now, or None."""
+        dt, self.last = max(0, now - self.last), now
+        if self.today(now) != self.day:
+            self.day, self.screen, self.glasses = self.today(now), 0.0, 0
+        asleep = dt > MIN                                 # laptop was suspended
+        if idle < self.AWAY and not asleep:
+            self.screen += dt
+            self.sitting += dt
+            self.water_t += dt
+        if idle >= self.BREAK or dt >= self.BREAK:
+            self.sitting, self.break_at = 0.0, self.opts["break_min"] * MIN
+            self.away, self.waiting = True, None
+        if self.away and idle < 5:
+            self.away = False
+            return None if blocked else "back"
+        due = self.due(now)
+        if not due or blocked or idle >= self.AWAY or now - self.last_reminder < self.GAP:
+            self.waiting = None
+            return None
+        if self.waiting is None:
+            self.waiting = now
+        if idle < self.PAUSE and now - self.waiting < self.PATIENCE:
+            return None
+        # one visit covers everything due, and anything that would be due soon
+        self.last_reminder, self.waiting = now, None
+        o = self.opts
+        if o["water"] and self.water_t >= o["water_min"] * MIN - min(self.GAP, o["water_min"] * 20):
+            due.add("water")
+        if o["break"] and self.sitting >= self.break_at - min(self.GAP, o["break_min"] * 20):
+            due.add("break")
+        talk = next((k for k in ("night", "check") if k in due), None)
+        if talk == "night":
+            self.last_night = self.last_check = now
+        elif talk == "check":
+            self.last_check = now
+        self.extra = talk if due & {"water", "break"} else None
+        if "break" in due:
+            self.break_at = self.sitting + o["break_min"] * MIN
+        if "water" in due:
+            self.water_t, self.retry = 0.0, None
+            return "both" if "break" in due else "water"
+        return "break" if "break" in due else talk
+
+
 # ------------------------------------------------------------------ behaviour
 FPS = 30
-CALM = {"sit", "loaf", "sleep", "groom", "stretch", "walk", "pet", "box", "offer", "doze"}
+CALM = {"sit", "loaf", "sleep", "groom", "stretch", "walk", "pet", "box", "offer", "doze", "note"}
 SAY = {
     "scared": ["MROW!!", "!!!", "HISS!", "nope nope"],
     "pet": ["purrrr", "prrrt~", "more."],
@@ -561,6 +706,13 @@ SAY = {
     "hairball": ["better.", "that's yours now"],
     "doze": ["so... sleepy..."],
     "steal": ["my mouse!", "yoink"],
+    "water": ["water? click the glass", "drink up, human", "hydrate with me"],
+    "both": ["water, then a stretch?", "drink, then 5 min off?"],
+    "break": ["5 minute break?", "stretch with me", "rest your eyes a bit"],
+    "check": ["how's it going?", "unclench your jaw", "eaten yet?", "shoulders down"],
+    "back": ["welcome back!", "you're back!"],
+    "drank": ["good human", "glug glug", "proud of you"],
+    "glad": ["good. carry on", "purrrr", "ok good"],
     "drop": ["ok you can have it", "ptoo"],
 }
 TRICKS = {
@@ -570,13 +722,13 @@ TRICKS = {
     "gift": "Bring me a gift", "sneeze": "Sneeze", "hairball": "Hairball",
     "doze": "Fall asleep walking",
 }
-NEEDS_FLOOR = {"climb", "hide", "zoom", "butterfly", "laser", "gift"}
+NEEDS_FLOOR = {"visit", "corner", "climb", "hide", "zoom", "butterfly", "laser", "gift"}
 
 
 class Prop:
     """A small click-through picture on the screen. Reused, not recreated."""
 
-    def __init__(self, pet):
+    def __init__(self, pet, on_click=None):
         self.pet, self.free = pet, True
         self.win = w = tk.Toplevel(pet.root)
         w.geometry(f"+{AWAY}+0")
@@ -584,7 +736,10 @@ class Prop:
         w.attributes("-topmost", True, "-transparentcolor", KEY)
         self.label = tk.Label(w, bg=KEY, bd=0, highlightthickness=0)
         self.label.pack()
-        ex_style(w, CLICK_THROUGH)
+        ex_style(w, NOACTIVATE if on_click else CLICK_THROUGH)
+        if on_click:
+            self.label.config(cursor="hand2")
+            self.label.bind("<Button-1>", lambda e: on_click())
 
     def show(self, kind, x, y, life=0.0, flip=False, fade=False):
         self.free, self.kind, self.x, self.y = False, kind, x, y
@@ -668,6 +823,13 @@ class Pet:
         self.muddy = self.caught = False
         self.may_steal = tk.BooleanVar(r, False)
         self.quiet = tk.BooleanVar(r, False)
+        self.focus = tk.BooleanVar(r, False)
+        self.focus_until = 0
+        self.care = Care(time.time())
+        self.glass = Prop(self, self.drank)
+        self.news = None                                  # reminder waiting to be given
+        self.visit, self.water_open, self.friendly = None, False, 0
+        self.idle = idle_seconds
         self.look_around()
         m = self.mons[0][1]
         self.x = float(m[0] + (m[2] - m[0]) // 3)
@@ -687,11 +849,43 @@ class Pet:
             t.add_command(label=label, command=lambda k=k: self.ask(k))
         m.add_cascade(label="Tricks", menu=t)
         m.add_separator()
+        self.add_reminder_menu(m)
+        m.add_checkbutton(label="Focus for 1 hour", variable=self.focus, command=self.set_focus)
         m.add_checkbutton(label="Allowed to steal my cursor", variable=self.may_steal)
         m.add_checkbutton(label="Quiet mode", variable=self.quiet)
         m.add_separator()
-        m.add_command(label="Quit", command=r.destroy)
+        m.add_command(label="Quit", command=self.quit)
         self.c.bind("<Button-3>", lambda e: m.tk_popup(e.x_root, e.y_root))
+
+    def add_reminder_menu(self, m):
+        o, r = self.care.opts, self.root
+        t = tk.Menu(m, tearoff=0)
+        self.opt_vars = {}
+        for k, label in (("water", "Remind me to drink water"), ("break", "Remind me to take breaks"),
+                         ("check", "Check on me")):
+            v = self.opt_vars[k] = tk.BooleanVar(r, o[k])
+            t.add_checkbutton(label=label, variable=v,
+                              command=lambda k=k, v=v: self.care.set(k, v.get()))
+        for k, label, times in (("water_min", "Water every", (30, 60, 90)),
+                                ("break_min", "Breaks every", (30, 50, 90))):
+            v = self.opt_vars[k] = tk.IntVar(r, o[k])
+            t.add_separator()
+            for n in times:
+                t.add_radiobutton(label=f"{label} {n} minutes", variable=v, value=n,
+                                  command=lambda k=k, n=n: self.care.set(k, n))
+        m.add_cascade(label="Reminders", menu=t)
+        m.insert_command(0, label="", state="disabled")
+        m.insert_separator(1)
+        m.config(postcommand=lambda: m.entryconfig(0, label=self.today_text()))
+
+    def today_text(self):
+        mins, g = int(self.care.screen // 60), self.care.glasses
+        spent = f"{mins // 60} h {mins % 60} min" if mins >= 60 else f"{mins} min"
+        return f"Today: {spent} on screen, {g} glass{'' if g == 1 else 'es'} of water"
+
+    def quit(self):
+        self.care.save()
+        self.root.destroy()
 
     # -- where things are
     def pointer(self):
@@ -742,13 +936,16 @@ class Pet:
         return self.x + dx, self.y + dy
 
     # -- helpers
+    def muted(self):
+        return self.quiet.get() or self.focus.get()
+
     def go(self, state, secs=0.0):
         self.state, self.t, self.dur = state, 0, int(secs * FPS)
         if state not in ("climb", "peek"):
             self.rot = 0
 
     def say(self, key, secs=1.8):
-        if self.quiet.get() and key not in ("scared", "held", "pet", "eat"):
+        if self.muted() and key not in ("scared", "held", "pet", "eat", "drank"):
             return
         self.words.config(text=random.choice(SAY[key]))
         self.bub.update_idletasks()
@@ -772,6 +969,10 @@ class Pet:
         return self.props[-1].show(*a, **k)
 
     def clear_toys(self):
+        if self.water_open:                               # interrupted before drinking
+            self.water_open = False
+            self.care.ignored(time.time())
+        self.glass.hide()
         for name in ("toy", "cup", "gift"):
             p = getattr(self, name)
             if p and not p.free and not p.falling:
@@ -833,6 +1034,12 @@ class Pet:
                 self.duck()
             elif self.state == "climb":
                 self.slip()
+            elif self.state in ("visit", "serve"):        # it is being helpful: no scare
+                self.spawn("heart")
+            elif self.n < self.friendly and not self.air:
+                self.friendly = 0
+                self.say("glad")
+                self.go("pet", 2)
             elif self.state != "wait":
                 self.scare(e.x_root)
         self.press = None
@@ -868,6 +1075,95 @@ class Pet:
             elif self.state != "pet":
                 self.say("pet")
             self.go("pet", 2)
+
+    # -- looking after you
+    def care_beat(self):
+        now = time.time()
+        if self.focus.get() and now >= self.focus_until:
+            self.focus.set(False)
+        blocked = self.hidden or self.muted()
+        news = self.care.beat(now, self.idle(), blocked)
+        if news and not (news == "back" and self.news):
+            self.news = news
+        if self.n % (FPS * 60) == 0:
+            self.care.save()
+        if self.news and not blocked and not self.air and not self.press \
+                and self.state in CALM | {"run", "flee"}:
+            news, self.news = self.news, None
+            self.deliver(news)
+
+    def deliver(self, kind):
+        if kind == "back":
+            self.say("back", 3)
+            self.friendly = self.n + 8 * FPS
+            return self.go("note", 4)
+        self.clear_toys()
+        self.queue, self.visit = None, kind
+        self.water_open = kind in ("water", "both")
+        self.start("visit")
+
+    def set_focus(self):
+        self.news = None if self.news == "back" else self.news
+        if self.focus.get():
+            self.focus_until = time.time() + 3600
+            self.ask("corner")
+
+    def start_visit(self):
+        """Walk to a clear bit of floor, well away from the mouse."""
+        px = self.pointer()[0]
+        l, _, r, _ = self.monitor(self.x, self.y - 1)[1]
+        spots = [l + (r - l) * f for f in (.12, .3, .5, .7, .88)]
+        clear = [s for s in spots if abs(s - px) > 110 * self.S] or [max(spots, key=lambda s: abs(s - px))]
+        self.spot = min(clear, key=lambda s: abs(s - self.x))
+        self.go("visit", 20)
+
+    def do_visit(self, over):
+        S, gap = self.S, self.spot - self.x
+        if abs(gap) > 3 * S and not over:
+            self.dir = 1 if gap > 0 else -1
+            self.x += self.dir * min(1.4 * S, abs(gap))
+            return
+        self.friendly = self.n + 12 * FPS
+        self.say(self.visit, 7)
+        if self.water_open:
+            self.dir = 1 if self.x < (self.left + self.right) / 2 else -1
+            self.glass.show("glass", self.x + self.dir * 26 * S, self.y)
+            self.go("serve", 30)
+        else:
+            self.go("rest", 13 if self.care.extra else 7) if self.visit == "break" else self.go("note", 7)
+
+    def drank(self):
+        if self.water_open:
+            self.water_open = False
+            self.care.drank()
+            self.glass.hide()
+            self.mood = 100
+            self.say("drank", 3)
+            self.go("pet", 3)
+
+    def small_talk(self):
+        if self.t == 8 * FPS and self.care.extra:
+            self.say(self.care.extra, 5)
+            self.care.extra = None
+
+    def do_serve(self, over):
+        self.small_talk()
+        if over:
+            self.clear_toys()                             # counts as not now
+            self.go("walk", 4)
+
+    def do_rest(self, over):
+        self.small_talk()
+        if over:
+            self.go("sit", 4)
+
+    def start_corner(self):
+        self.dir = 1 if self.x - self.left > self.right - self.x else -1
+        self.go("corner", 60)
+
+    def do_corner(self, over):
+        if self.run(1.4) == "wall" or over:
+            self.go("sleep", 600)
 
     # -- brain
     def ask(self, what):
@@ -987,29 +1283,35 @@ class Pet:
     def decide(self):
         hour = time.localtime().tm_hour
         night = hour >= 23 or hour < 6
+        if self.focus.get():
+            if min(self.x - self.left, self.right - self.x) > 40 * self.S:
+                return self.start("corner")
+            return self.go("sleep", 600)
+        busy = self.idle() < 60                           # someone is working: tone it down
         if self.quiet.get():
             pick = random.choice(("loaf", "sleep", "sit"))
             return self.go(pick, random.uniform(20, 60))
         tired = self.energy < 25
         r = random.random()
-        if self.mood < 35 and r < .5:
+        if self.mood < 35 and r < (.05 if busy else .4):
             self.say("bored", 2.5)
-        elif night and r < .15:
-            self.say("night", 3)
-        elif r < .1:
+        elif r < (.01 if busy else .08):
             self.say("judge", 3)
-        if not tired and random.random() < .38:
+        if not tired and random.random() < (.12 if busy else .38):
             w = {"jump": 5, "climb": 3, "hide": 4, "cup": 3, "zoom": 5 if night else 1.5,
                  "butterfly": 2, "laser": 2, "tail": 2, "boxy": 2.5, "gift": 2, "sneeze": 1.5,
                  "hairball": 1, "doze": 1.5}
             if not self.ledges:
                 w["jump"] = 0
-            if self.may_steal.get():
+            if busy:
+                w.update(zoom=.3, butterfly=.5, laser=.5)
+            elif self.may_steal.get():
                 w["steal"] = 4
             return self.start(random.choices(list(w), list(w.values()))[0])
         sleepy = 40 if tired else 14 if night else 4
         pick = random.choices(["walk", "sit", "groom", "loaf", "sleep", "stretch", "run", "chase"],
-                              [30, 20, 12, 10, sleepy, 6, 0 if tired else 6, 0 if tired else 6])[0]
+                              [30, 20, 12, 10, sleepy, 6, 0 if tired else 1 if busy else 6,
+                               0 if tired or busy else 6])[0]
         secs = {"walk": (2, 7), "sit": (3, 7), "groom": (3, 5), "loaf": (6, 12),
                 "sleep": (20, 45), "stretch": (1.8, 1.8), "run": (1, 2.5), "chase": (6, 9)}[pick]
         if pick in ("walk", "run"):
@@ -1173,7 +1475,7 @@ class Pet:
         if over:
             self.decide()
 
-    do_sit = do_groom = do_loaf = do_stretch = do_idle
+    do_sit = do_note = do_groom = do_loaf = do_stretch = do_idle
 
     def do_fall(self, over):
         self.launch(0, 0)
@@ -1434,7 +1736,7 @@ class Pet:
         look = 0 if abs(d) < 40 * self.S else 1 if d > 0 else -1
         look *= self.dir                                  # sprite may be mirrored
         gaze = (("eyes", eyes), ("look", look))
-        if st in ("sit", "offer"):
+        if st in ("sit", "offer", "serve", "note"):
             return "sit", t // 6 % 8, gaze + (("mouth", "flat" if self.mood < 35 else "w"),)
         if st == "pet":
             return "sit", t // 5 % 8, (("eyes", "happy"),)
@@ -1460,8 +1762,10 @@ class Pet:
             return "crouch", 1 if st == "land" else t // 3 % 4, ()
         if st == "hork":
             return "crouch", t // 4 % 4, (("eyes", "shut"), ("mouth", "open"))
-        if st == "stretch":
-            return "stretch", min(t // 5, 3), ()
+        if st in ("stretch", "rest"):
+            return "stretch", min(t % 70 // 5, 3), ()
+        if st == "visit":
+            return "walk", t // 2 % 8, (("item", "glass"),) if self.water_open else ()
         if st == "push":
             k = t % 26 if t > 25 else 0
             return "push", 2 if 14 <= k < 20 else 1 if 8 <= k < 24 else 0, ()
@@ -1469,7 +1773,7 @@ class Pet:
             return "walk", t // 2 % 8, (("item", self.present),)
         if st == "doze":
             return "walk", t // 5 % 8, (("eyes", "shut"),)
-        if st in ("walk", "towall", "climb", "enter", "tocup"):
+        if st in ("walk", "towall", "climb", "enter", "tocup", "corner"):
             return "walk", t // (3 if st == "walk" else 2) % 8, ()
         rate, n = {"scared": (2, 2), "crouch": (3, 4), "sleep": (18, 4), "eat": (6, 4)}[st]
         return st, t // rate % n, ()
@@ -1515,6 +1819,8 @@ class Pet:
                 self.clear_toys()
                 for w in [self.root, self.bub] + [p.win for p in self.props]:
                     w.geometry(f"+{AWAY}+0")
+        if self.n % FPS == 0:
+            self.care_beat()
         if self.hidden:
             return
         if self.n % 6 == 0:
