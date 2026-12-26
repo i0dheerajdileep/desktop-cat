@@ -84,5 +84,5 @@ const step=()=>{n++;t--;const w=win.offsetWidth-40*S;
  if(n%3===0)cards.forEach(c=>put(c,c.dataset.k,n/3>>(c.dataset.k==='sleep'||c.dataset.k==='stretch'?2:0)))};
 btn.onclick=()=>{st='scared';t=12;if(still){put(cv,st,0);setTimeout(()=>put(cv,'sit',0),900)}};
 img.onload=()=>{if(still){st='sit';put(cv,'sit',0);place();cards.forEach(c=>put(c,c.dataset.k,c.dataset.k==='peek'?5:c.dataset.k==='push'||c.dataset.k==='stretch'?3:0))}else{t=120;step();setInterval(step,60)}};
-img.src='cat.png?v=1.1';addEventListener('resize',place);
+img.src='cat.png?v=1.1.1';addEventListener('resize',place);
 }</script></body></html>

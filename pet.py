@@ -92,7 +92,7 @@ def head(base, cx, cy, eyes="open", mouth="w", look=0, ears="up", face=2):
         if ears == "up":
             tip, root_ = (cx + s * 9, cy - 13), (cx + s * 6, cy - 5)
         else:
-            tip, root_ = (cx + s * 14, cy - 7), (cx + s * 7, cy - 4)
+            tip, root_ = (cx + s * 9 - 5, cy - 13), (cx + s * 6, cy - 5)   # swept back
         limb(h, [root_, tip], 4, .7, FUR)
     ell(h, cx, cy, 11, 8.6, FUR)
     ell(h, cx, cy + 2, 11.6, 6.4, FUR)
@@ -101,7 +101,7 @@ def head(base, cx, cy, eyes="open", mouth="w", look=0, ears="up", face=2):
         if ears == "up":
             limb(h, [(cx + s * 7, cy - 7), (cx + s * 8.5, cy - 10.5)], 1.6, .5, PINK)
         else:
-            limb(h, [(cx + s * 9, cy - 5), (cx + s * 12, cy - 6.5)], 1.1, .5, PINK)
+            limb(h, [(cx + s * 7 - 1, cy - 7), (cx + s * 8 - 3, cy - 10.5)], 1.5, .5, PINK)
     for dx, d in ((-3, 3), (0, 5), (3, 3)):               # forehead tabby marks
         for y in range(d):
             h[cx + dx + face // 2, cy - 8 + y] = STRIPE
